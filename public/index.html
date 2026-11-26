@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Bridge Online - Coach & 4 Players</title>
+  <style>
+    body { font-family: sans-serif; background: #14452f; color: white; margin: 0; padding: 15px; text-align: center; }
+    .panel { background: #0d2e1f; padding: 15px; border-radius: 10px; max-width: 800px; margin: 10px auto; box-shadow: 0 4px 8px rgba(0,0,0,0.3); }
+    input, select, button { padding: 10px; margin: 5px; border-radius: 5px; border: none; font-size: 15px; }
+    button { background: #f39c12; color: #000; font-weight: bold; cursor: pointer; }
+    button:hover { background: #e67e22; }
+    button:disabled { background: #7f8c8d; cursor: not-allowed; }
+    .card-btn { background: white; color: black; border: 1px solid #ccc; padding: 8px 10px; margin: 3px; font-weight: bold; border-radius: 6px; min-width: 42px; }
+    .red { color: #d63031; }
+    .table-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; align-items: center; margin-top: 15px; }
+    .seat-box { background: rgba(255,255,255,0.1); padding: 10px; border-radius: 8px; min-height: 80px; }
+    .center-table { background: #1e6b47; border: 2px solid #f1c40f; padding: 15px; border-radius: 12px; min-height: 120px; }
+    .badge { background: #2ecc71; color: black; padding: 3px 8px; border-radius: 12px; font-size: 13px; font-weight: bold; }
+  </style>
+</head>
+<body>
+
+  <h2>♠️ ♥️ เกมไพ่บริดจ์ (โหมดผู้ฝึกสอน + ผู้เล่น 4 คน) ♦️ ♣️</h2>
+
+  <div id="lobby" class="panel">
+    <h3>สำหรับผู้ฝึกสอน (Coach)</h3>
+    <input id="coachName" placeholder="ใส่ชื่อผู้ฝึกสอน">
+    <button onclick="createRoom()">สร้างห้องใหม่</button>
+    <hr style="border-color: #2c5e43; margin: 20px 0;">
+    <h3>สำหรับผู้เล่น (4 คน)</h3>
+    <input id="roomCodeInput" placeholder="รหัสห้อง 6 หลัก" style="text-transform: uppercase;">
+    <input id="playerName" placeholder="ใส่ชื่อผู้เล่น">
+    <select id="seatSelect">
+      <option value="N">ทิศเหนือ (North)</option>
+      <option value="E">ทิศตะวันออก (East)</option>
+      <option value="S">ทิศใต้ (South)</option>
+      <option value="W">ทิศตะวันตก (West)</option>
+    </select>
+    <button onclick="joinRoom()">เข้าร่วมห้อง</button>
+  </div>
+
+  <div id="gameArea" class="panel" style="display:none;">
+    <div style="display: flex; justify-content: space-between; flex-wrap: wrap; align-items: center;">
+      <div>รหัสห้อง: <span id="roomCodeDisplay" class="badge" style="font-size: 18px;"></span></div>
+      <div id="scoreDisplay" style="font-weight: bold; color: #f1c40f;">ตองชนะ: NS = 0 | EW = 0</div>
+      <button id="startBtn" style="display:none;" onclick="startGame()">แจกไพ่ / เริ่มตาใหม่</button>
+    </div>
+
+    <h3 id="statusMsg" style="color: #ffeaa7; margin: 15px 0;"></h3>
+
+    <div id="biddingBox" style="display:none; background: #194d33; padding: 10px; border-radius: 8px; margin-bottom: 15px;">
+      <div><strong>ประวัติการประมูล:</strong> <span id="bidHistory">ยังไม่มี</span></div>
+      <div id="bidControls" style="margin-top: 10px;">
+        <select id="bidLevel">
+          <option value="1">1</option><option value="2">2</option><option value="3">3</option>
+          <option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option>
+        </select>
+        <select id="bidSuit">
+          <option value="C">♣ (ดอกจิก)</option>
+          <option value="D">♦ (ข้าวหลามตัด)</option>
+          <option value="H">♥ (โพแดง)</option>
+          <option value="S">♠ (โพดำ)</option>
+          <option value="NT">NT (No Trump)</option>
+        </select>
+        <button onclick="sendBid('BID')">ประมูล (Bid)</button>
+        <button onclick="sendBid('PASS')" style="background: #bdc3c7;">ผ่าน (Pass)</button>
+      </div>
+    </div>
+
+    <div class="table-grid">
+      <div></div>
+      <div class="seat-box" id="box-N"></div>
+      <div></div>
+
+      <div class="seat-box" id="box-W"></div>
+      <div class="center-table">
+        <div><strong>ไพ่บนโต๊ะตองนี้</strong></div>
+        <div id="trickArea" style="margin-top: 15px; font-size: 20px; font-weight: bold;"></div>
+      </div>
+      <div class="seat-box" id="box-E"></div>
+
+      <div></div>
+      <div class="seat-box" id="box-S"></div>
+      <div></div>
+    </div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    const socket = io();
+    let currentRoom = '';
+    let myRole = '';
+    let mySeat = '';
+
+    const suitSymbols = { S: '♠', H: '♥', D: '♦', C: '♣' };
+
+    function formatCard(card) {
+      const rank = card.slice(0, -1);
+      const suit = card.slice(-1);
+      const isRed = (suit === 'H' || suit === 'D');
+      return `<span class="${isRed ? 'red' : ''}">${rank}${suitSymbols[suit]}</span>`;
+    }
+
+    function createRoom() {
+      const name = document.getElementById('coachName').value || 'Coach';
+      socket.emit('create_room', name);
+    }
+
+    function joinRoom() {
+      const code = document.getElementById('roomCodeInput').value.trim().toUpperCase();
+      const name = document.getElementById('playerName').value || 'Player';
+      const seat = document.getElementById('seatSelect').value;
+      if (!code) return alert('กรุณาใส่รหัสห้อง');
+      socket.emit('join_room', { roomCode: code, playerName: name, seat });
+    }
+
+    function startGame() {
+      socket.emit('start_game', currentRoom);
+    }
+
+    function sendBid(action) {
+      const level = document.getElementById('bidLevel').value;
+      const suit = document.getElementById('bidSuit').value;
+      socket.emit('make_bid', { roomCode: currentRoom, seat: mySeat, action, level, suit });
+    }
+
+    function playCard(card) {
+      socket.emit('play_card', { roomCode: currentRoom, seat: mySeat, card });
+    }
+
+    socket.on('game_state', (state) => {
+      currentRoom = state.roomCode;
+      myRole = state.role;
+      mySeat = state.mySeat || '';
+
+      document.getElementById('lobby').style.display = 'none';
+      document.getElementById('gameArea').style.display = 'block';
+      document.getElementById('roomCodeDisplay').innerText = state.roomCode;
+      document.getElementById('statusMsg').innerText = state.message;
+      document.getElementById('scoreDisplay').innerText = `ตองชนะ: NS = ${state.tricksWon.NS} | EW = ${state.tricksWon.EW}`;
+
+      if (myRole === 'coach') {
+        document.getElementById('startBtn').style.display = 'inline-block';
+      }
+
+      const biddingBox = document.getElementById('biddingBox');
+      if (state.phase === 'BIDDING' || state.bids.length > 0) {
+        biddingBox.style.display = 'block';
+        document.getElementById('bidHistory').innerText = state.bids.map(b => 
+          b.action === 'PASS' ? `${b.seat}:Pass` : `${b.seat}:${b.level}${b.suit}`
+        ).join(' | ') || 'ยังไม่มี';
+
+        const bidControls = document.getElementById('bidControls');
+        bidControls.style.display = (state.phase === 'BIDDING' && myRole === 'player' && state.turn === mySeat) ? 'block' : 'none';
+      } else {
+        biddingBox.style.display = 'none';
+      }
+
+      document.getElementById('trickArea').innerHTML = state.trick.map(t => 
+        `<span style="margin: 0 10px; background: white; color: black; padding: 5px 10px; border-radius: 5px;">${t.seat}: ${formatCard(t.card)}</span>`
+      ).join('');
+
+      ['N', 'E', 'S', 'W'].forEach(seat => {
+        const box = document.getElementById('box-' + seat);
+        const pName = state.players[seat] ? state.players[seat].name : '(ว่าง)';
+        let roleTag = '';
+        if (seat === state.declarer) roleTag = ' [ตัวหลัก]';
+        if (seat === state.dummy) roleTag = ' [Dummy]';
+
+        let html = `<div><strong>ทิศ ${seat}: ${pName}${roleTag}</strong></div><div style="margin-top:8px;">`;
+        
+        const hand = state.hands ? state.hands[seat] : null;
+        if (hand) {
+          const canClick = (state.phase === 'PLAYING' && myRole === 'player' && state.turn === seat && 
+                           (seat === mySeat || (seat === state.dummy && mySeat === state.declarer)));
+          html += hand.map(c => 
+            `<button class="card-btn" ${canClick ? `onclick="playCard('${c}')"` : 'disabled'}>${formatCard(c)}</button>`
+          ).join('');
+        } else {
+          html += `<span style="color:#bdc3c7; font-size:13px;">(ซ่อนไพ่)</span>`;
+        }
+        html += `</div>`;
+        box.innerHTML = html;
+      });
+    });
+
+    socket.on('error_msg', (msg) => alert(msg));
+  </script>
+</body>
+</html>
