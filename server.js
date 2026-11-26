@@ -1,4 +1,4 @@
-const express = require('express');
+ const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
 
@@ -36,7 +36,7 @@ function sortHand(hand) {
 }
 
 function dealCards() {
-  let deck = [];
+  let deck = new Array();
   for (let s of SUITS) {
     for (let r of RANKS) deck.push(r + s);
   }
@@ -56,10 +56,10 @@ function isBidHigher(newBid, lastBid) {
 }
 
 function determineTrickWinner(trick, trump) {
-  let winningPlay = trick[0];
+  let winningPlay = trick.at(0);
 
   for (let i = 1; i < trick.length; i++) {
-    const play = trick[i];
+    const play = trick.at(i);
     const suit = play.card.slice(-1);
     const winSuit = winningPlay.card.slice(-1);
     const rankVal = RANKS.indexOf(play.card.slice(0, -1));
@@ -135,12 +135,12 @@ io.on('connection', (socket) => {
       players: { N: null, E: null, S: null, W: null },
       phase: 'LOBBY',
       turn: 'N',
-      bids: [],
+      bids: new Array(),
       contract: null,
       declarer: null,
       dummy: null,
       hands: null,
-      trick: [],
+      trick: new Array(),
       tricksWon: { NS: 0, EW: 0 },
       message: 'รอผู้เล่นเข้าครบ 4 ทิศ แล้วผู้ฝึกสอนกดเริ่มแจกไพ่'
     };
@@ -165,11 +165,11 @@ io.on('connection', (socket) => {
     room.hands = dealCards();
     room.phase = 'BIDDING';
     room.turn = 'N';
-    room.bids = [];
+    room.bids = new Array();
     room.contract = null;
     room.declarer = null;
     room.dummy = null;
-    room.trick = [];
+    room.trick = new Array();
     room.tricksWon = { NS: 0, EW: 0 };
     room.message = 'ช่วงประมูล (Bidding): ถึงตาของทิศ N';
     broadcastState(roomCode);
@@ -230,7 +230,7 @@ io.on('connection', (socket) => {
     if (!hand || !hand.includes(card)) return;
 
     if (room.trick.length > 0) {
-      const leadSuit = room.trick[0].card.slice(-1);
+      const leadSuit = room.trick.at(0).card.slice(-1);
       const hasLeadSuit = hand.some(c => c.slice(-1) === leadSuit);
       if (hasLeadSuit && card.slice(-1) !== leadSuit) {
         return socket.emit('error_msg', `ต้องลงไพ่ดอก ${leadSuit} ตามไพ่นำ`);
@@ -254,7 +254,7 @@ io.on('connection', (socket) => {
 
       setTimeout(() => {
         if (!rooms[roomCode]) return;
-        room.trick = [];
+        room.trick = new Array();
         if (room.tricksWon.NS + room.tricksWon.EW === 13) {
           room.phase = 'FINISHED';
           room.message = `จบเกม! คะแนนตอง NS: ${room.tricksWon.NS} | EW: ${room.tricksWon.EW}`;
